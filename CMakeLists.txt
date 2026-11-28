@@ -7,7 +7,7 @@ project(verzia_v2
 )
 
 set(CMAKE_C_STANDARD 11)
-set(CMAKE_C_STANDARD_REQUIRED ON)
+
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 
@@ -33,4 +33,10 @@ target_link_libraries(verzia_v2 PRIVATE
     database
     graphical
     PkgConfig::GTK4
+)
+
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/dominikani_logo.png
+    ${CMAKE_BINARY_DIR}/dominikani_logo.png
+    COPYONLY
 )

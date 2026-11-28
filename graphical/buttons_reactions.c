@@ -560,41 +560,7 @@ void on_category_selected(GtkListBox *box, GtkListBoxRow *row,
   free_song_list(list);
 }
 
-void apply_custom_css(void) {
-  GtkCssProvider *provider = gtk_css_provider_new();
 
-  const char *css = "window, dialog, label, entry, textview, dropdown{ "
-                    "   font-size: 14pt; "
-                    "} "
-                    "dropdown.velky-dropdown { "
-                    "   font-size: 15pt; "
-                    "   font-weight: bold; "
-                    "   padding: 8px 12px; "
-                    "} "
-                    "listbox row { "
-                    "   padding: 6px 10px; "
-                    "} "
-
-                    ".error-label { "
-                    "   color: #e74c3c; "
-                    "   font-weight: bold; "
-                    "   font-size: 14pt; "
-                    "   margin-top: 5px; "
-                    "   margin-bottom: 5px; "
-                    "}";
-
-  gtk_css_provider_load_from_string(provider, css);
-
-  // Aplikovanie CSS na výpredvolený displej
-  GdkDisplay *display = gdk_display_get_default();
-  if (display != NULL) {
-    gtk_style_context_add_provider_for_display(
-        display, GTK_STYLE_PROVIDER(provider),
-        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-  }
-
-  g_object_unref(provider);
-}
 
 void vypln_kategorie(GtkWidget *list_kategorii, int mode) {
   if (list_kategorii == NULL) {

@@ -7,7 +7,7 @@
 #include "db.h"
 
 
-
+void apply_custom_css(void);
 
 void build_main_ui(GtkApplication *app, gpointer user_data);
 

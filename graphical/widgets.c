@@ -9,12 +9,117 @@
 #include <gtk/gtk.h>
 #include <gtk/gtkdropdown.h>
 #include <gtk/gtkshortcut.h>
+#include <libgen.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 
+void apply_custom_css(void) {
+  GtkCssProvider *provider = gtk_css_provider_new();
+
+  const char *css = 
+    /* Tmavý podklad pre celú aplikáciu */
+    "window, .background { "
+    "   background-color: #181818; "
+    "   color: #e0e0e0; "
+    "   font-size: 13pt; "
+    "} "
+
+    /* Karty stĺpcov */
+    "scrolledwindow { "
+    "   background-color: #222222; "
+    "   border-radius: 12px; "
+    "   border: 1px solid #333333; "
+    "   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); "
+    "   padding: 8px; "
+    "   margin: 4px; "
+    "} "
+
+    "label { color: #ffffff; } "
+
+    /* Zoznamy */
+    "listbox { "
+    "   background-color: transparent; "
+    "   color: #e0e0e0; "
+    "} "
+    "listbox row { "
+    "   padding: 10px 14px; "
+    "   border-radius: 8px; "
+    "   margin-bottom: 3px; "
+    "   color: #e0e0e0; "
+    "   transition: all 0.2s ease; "
+    "} "
+    "listbox row:hover { "
+    "   background-color: #333333; "
+    "} "
+    "listbox row:selected { "
+    "   background-color: #8e44ad; "
+    "   color: #ffffff; "
+    "   font-weight: bold; "
+    "} "
+
+    /* Tlačidlá */
+    "button { "
+    "   border-radius: 8px; "
+    "   padding: 8px 16px; "
+    "   font-weight: 500; "
+    "   background-color: #2c2c2c; "
+    "   color: #ffffff; "
+    "   border: 1px solid #3d3d3d; "
+    "   box-shadow: 0 2px 4px rgba(0,0,0,0.3); "
+    "} "
+    "button:hover { "
+    "   background-color: #383838; "
+    "   border-color: #555555; "
+    "} "
+
+    ".btn-start { "
+    "   background-color: #27ae60; "
+    "   color: #ffffff; "
+    "   font-weight: bold; "
+    "   font-size: 14pt; "
+    "   padding: 12px 18px; "
+    "   border: none; "
+    "} "
+    ".btn-start:hover { "
+    "   background-color: #219150; "
+    "} "
+
+    /* Vstupné polia a Dropdown */
+    "entry, dropdown { "
+    "   border-radius: 8px; "
+    "   padding: 8px; "
+    "   border: 1px solid #444444; "
+    "   background-color: #282828; "
+    "   color: #ffffff; "
+    "} "
+    "entry:focus { "
+    "   border-color: #8e44ad; "
+    "} "
+    "dropdown.velky-dropdown { "
+    "   font-size: 14pt; "
+    "   font-weight: bold; "
+    "} "
+
+    ".error-label { "
+    "   color: #e74c3c; "
+    "   font-weight: bold; "
+    "   font-size: 13pt; "
+    "} ";
+
+  gtk_css_provider_load_from_string(provider, css);
+
+  GdkDisplay *display = gdk_display_get_default();
+  if (display != NULL) {
+    gtk_style_context_add_provider_for_display(
+        display, GTK_STYLE_PROVIDER(provider),
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  }
+
+  g_object_unref(provider);
+}
 
 void build_main_ui(GtkApplication *app, gpointer user_data) {
   apply_custom_css();
@@ -35,8 +140,13 @@ void build_main_ui(GtkApplication *app, gpointer user_data) {
 
   // stlpec pre tlacidla vkladame z prava
   GtkWidget *stlpec_tlacidla = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-
+  GtkWidget *img_logo = gtk_image_new_from_file("dominikani_logo.png");
+  gtk_image_set_pixel_size(GTK_IMAGE(img_logo), 140); // Nastavenie peknej veľkosti loga
+  gtk_widget_set_halign(img_logo, GTK_ALIGN_CENTER);
+  gtk_widget_set_margin_bottom(img_logo, 10);
+  gtk_box_append(GTK_BOX(stlpec_tlacidla), img_logo);
   GtkWidget *btn_premietac = gtk_button_new_with_label("START premietanie");
+  gtk_widget_add_css_class(btn_premietac, "btn-start");
   GtkWidget *btn_pridaj_piesen = gtk_button_new_with_label("Pridaj pieseň");
   GtkWidget *btn_odstran_piesen = gtk_button_new_with_label("Odstran pieseň");
   GtkWidget *btn_uprav_piesen = gtk_button_new_with_label("Uprav pieseň");
@@ -120,8 +230,6 @@ void build_main_ui(GtkApplication *app, gpointer user_data) {
   cat_data->song_list = song_list;
   cat_data->db = db;
 
-  
-
   g_signal_connect(categories_list, "row-selected",
                    G_CALLBACK(on_category_selected), cat_data);
 
@@ -168,12 +276,13 @@ void build_main_ui(GtkApplication *app, gpointer user_data) {
                    G_CALLBACK(on_song_double_clicked_remove), NULL);
   gtk_box_append(GTK_BOX(box_main), stlpec_vybrate);
 
-
   PresentationStartData *present_start_data = g_new0(PresentationStartData, 1);
   present_start_data->db = db;
   present_start_data->vybrane_list = vybrane_list;
 
-  g_signal_connect(btn_premietac, "clicked", G_CALLBACK(on_start_presentation_clicked), present_start_data);
+  g_signal_connect(btn_premietac, "clicked",
+                   G_CALLBACK(on_start_presentation_clicked),
+                   present_start_data);
 
   // search bar nastavenie
   SearchData *search_data = g_new(SearchData, 1);

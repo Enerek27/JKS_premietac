@@ -51,6 +51,7 @@ typedef struct {
   PresentationSlide *slides;
   int slide_count;
   int total_songs;
+  PresentationStartData *start_data;
 } LoadingContext;
 
 typedef struct {

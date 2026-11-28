@@ -9,11 +9,13 @@
 #include <glibconfig.h>
 #include <gtk/gtk.h>
 #include <gtk/gtkshortcut.h>
+#include <libgen.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
 
 bool get_saved_ip(char *buf, size_t max_len) {
   FILE *f = fopen(IP_CONFIG_FILE, "r");
@@ -155,24 +157,63 @@ void update_presentation_view(PresentationController *ctrl) {
            cur->total_verses);
   gtk_label_set_markup(GTK_LABEL(ctrl->lbl_song_info), info_buf);
 
-  gtk_label_set_text(GTK_LABEL(ctrl->lbl_verse_preview), cur->verse_text);
+  /* ── SEKCIA PRE ZOBRAZENIE PREDCHÁDZAJÚCEJ, AKTUÁLNEJ A NASLEDUJÚCEJ SLOHY ── */
+  gchar *escaped_prev = NULL;
+  gchar *escaped_cur = g_markup_escape_text(cur->verse_text ? cur->verse_text : "", -1);
+  gchar *escaped_next = NULL;
+
+  if (ctrl->current_index > 0) {
+    escaped_prev = g_markup_escape_text(
+        ctrl->slides[ctrl->current_index - 1].verse_text ? ctrl->slides[ctrl->current_index - 1].verse_text : "", -1);
+  }
+
+  if (ctrl->current_index < ctrl->count - 1) {
+    escaped_next = g_markup_escape_text(
+        ctrl->slides[ctrl->current_index + 1].verse_text ? ctrl->slides[ctrl->current_index + 1].verse_text : "", -1);
+  }
+
+  GString *preview_str = g_string_new("");
+
+  /* ── BANNER ZATMAVENIA ── */
+  if (ctrl->is_blank) {
+    g_string_append(preview_str,
+                    "<span background='#cc2200' color='#ffffff' "
+                    "font_weight='bold' font_size='20480'> ■  OBRAZOVKA VYPNUTÁ  ■ </span>\n\n");
+  }
+
+  if (escaped_prev) {
+    g_string_append_printf(preview_str,
+                           "<span color='#888888' font_size='16384'><i>↑  %s</i></span>\n\n",
+                           escaped_prev);
+    g_free(escaped_prev);
+  }
+
+  g_string_append_printf(preview_str,
+                         "<span color='#ffffff' font_weight='bold' font_size='28672'>%s</span>",
+                         escaped_cur);
+  g_free(escaped_cur);
+
+  if (escaped_next) {
+    g_string_append_printf(preview_str,
+                           "\n\n<span color='#888888' font_size='16384'><i>↓  %s</i></span>",
+                           escaped_next);
+    g_free(escaped_next);
+  }
+
+  gtk_label_set_markup(GTK_LABEL(ctrl->lbl_verse_preview), preview_str->str);
+  g_string_free(preview_str, TRUE);
 
   if (ctrl->is_blank) {
     gtk_button_set_label(GTK_BUTTON(ctrl->btn_blank),
-                         "Obrazovka vypnutá(SPACE)");
+                         "🔴 Obrazovka VYPNUTÁ (SPACE)");
   } else {
     gtk_button_set_label(GTK_BUTTON(ctrl->btn_blank),
-                         "Zapnutá obrazovka (SPACE)");
+                         "🟢 Obrazovka zapnutá (SPACE)");
   }
+
   gtk_widget_set_sensitive(ctrl->btn_prev, ctrl->current_index > 0);
   gtk_widget_set_sensitive(ctrl->btn_next,
                            ctrl->current_index < ctrl->count - 1);
-
-  GtkListBoxRow *row = gtk_list_box_get_row_at_index(
-      GTK_LIST_BOX(ctrl->list_slides), ctrl->current_index);
-  if (row) {
-    gtk_list_box_select_row(GTK_LIST_BOX(ctrl->list_slides), row);
-  }
 
   presentation_send_slide(ctrl);
 }
@@ -213,6 +254,20 @@ void on_slide_row_selected(GtkListBox *box, GtkListBoxRow *row,
   }
 }
 
+typedef struct {
+  GtkWidget *dlg;
+  PresentationStartData *start_data;
+} RetryIpData;
+
+static void on_retry_ip_clicked(GtkWidget *btn, gpointer user_data) {
+  RetryIpData *rd = (RetryIpData *)user_data;
+  gtk_window_destroy(GTK_WINDOW(rd->dlg));
+  /* Vymažeme uloženú IP aby sa zobrazil dialóg pre nové zadanie */
+  remove(IP_CONFIG_FILE);
+  show_ip_prompt_dialog(rd->start_data);
+  g_free(rd);
+}
+
 static gboolean show_connection_error_idle(gpointer user_data) {
   LoadingContext *ctx = (LoadingContext *)user_data;
 
@@ -223,7 +278,7 @@ static gboolean show_connection_error_idle(gpointer user_data) {
   GtkWidget *dlg = gtk_window_new();
   gtk_window_set_title(GTK_WINDOW(dlg), "Chyba pripojenia!");
   gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
-  gtk_window_set_default_size(GTK_WINDOW(dlg), 380, 150);
+  gtk_window_set_default_size(GTK_WINDOW(dlg), 400, 180);
 
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 15);
   gtk_widget_set_margin_start(box, 20);
@@ -239,11 +294,23 @@ static gboolean show_connection_error_idle(gpointer user_data) {
   gtk_label_set_markup(GTK_LABEL(lbl), err_msg);
   gtk_box_append(GTK_BOX(box), lbl);
 
-  GtkWidget *btn = gtk_button_new_with_label("OK");
-  gtk_box_append(GTK_BOX(box), btn);
+  GtkWidget *btn_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+  gtk_widget_set_halign(btn_box, GTK_ALIGN_CENTER);
+
+  GtkWidget *btn_retry = gtk_button_new_with_label("Zadať inú IP adresu");
+  GtkWidget *btn_ok = gtk_button_new_with_label("Zrušiť");
+
+  gtk_box_append(GTK_BOX(btn_box), btn_retry);
+  gtk_box_append(GTK_BOX(btn_box), btn_ok);
+  gtk_box_append(GTK_BOX(box), btn_box);
   gtk_window_set_child(GTK_WINDOW(dlg), box);
 
-  g_signal_connect_swapped(btn, "clicked", G_CALLBACK(gtk_window_destroy), dlg);
+  RetryIpData *rd = g_new0(RetryIpData, 1);
+  rd->dlg = dlg;
+  rd->start_data = ctx->start_data;
+
+  g_signal_connect(btn_retry, "clicked", G_CALLBACK(on_retry_ip_clicked), rd);
+  g_signal_connect_swapped(btn_ok, "clicked", G_CALLBACK(gtk_window_destroy), dlg);
   gtk_window_present(GTK_WINDOW(dlg));
 
   if (ctx->slides) {
@@ -303,6 +370,15 @@ void on_presentation_destroy(GtkWidget *widget, gpointer user_data) {
   }
 }
 
+static void on_verse_button_clicked(GtkWidget *btn, gpointer user_data) {
+  PresentationController *ctrl = (PresentationController *)user_data;
+  int idx = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "slide_index"));
+  if (idx >= 0 && idx < ctrl->count) {
+    ctrl->current_index = idx;
+    update_presentation_view(ctrl);
+  }
+}
+
 void create_presentation_window(PresentationSlide *slides, int count,
                                 const char *ip) {
   PresentationController *ctrl = g_new0(PresentationController, 1);
@@ -325,8 +401,15 @@ void create_presentation_window(PresentationSlide *slides, int count,
   gtk_window_set_child(GTK_WINDOW(win), main_box);
 
   GtkWidget *top_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 15);
+
+  /* ── PRIDANIE DOMINIKÁNSKEHO ERBU DO HORNÉHO PANELA ── */
+  
+  GtkWidget *img_logo = gtk_image_new_from_file("dominikani_logo.png");
+  gtk_image_set_pixel_size(GTK_IMAGE(img_logo), 40);
+  gtk_box_append(GTK_BOX(top_bar), img_logo);
+
   char status_text[128];
-  snprintf(status_text, sizeof(status_text), "Pripojene k premietaču: %s:%d",
+  snprintf(status_text, sizeof(status_text), "Pripojené k premietaču: %s:%d",
            ip, DEFAULT_PORT);
   ctrl->lbl_status = gtk_label_new(status_text);
   gtk_box_append(GTK_BOX(top_bar), ctrl->lbl_status);
@@ -347,26 +430,59 @@ void create_presentation_window(PresentationSlide *slides, int count,
   gtk_box_append(GTK_BOX(main_box), body_box);
 
   GtkWidget *left_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
-  gtk_widget_set_size_request(left_box, 320, -1);
-  GtkWidget *lbl_title_list = gtk_label_new("<b>PORADIE SLÔH</b>");
-  gtk_label_set_markup(GTK_LABEL(lbl_title_list), "<b>PORADIE SLÔH</b>");
+  gtk_widget_set_size_request(left_box, 460, -1);
+  GtkWidget *lbl_title_list = gtk_label_new(NULL);
+  gtk_label_set_markup(GTK_LABEL(lbl_title_list), "<b>PIESNE</b>");
+  gtk_widget_set_margin_bottom(lbl_title_list, 4);
   gtk_box_append(GTK_BOX(left_box), lbl_title_list);
 
   GtkWidget *scroll_list = gtk_scrolled_window_new();
   gtk_widget_set_vexpand(scroll_list, TRUE);
-  ctrl->list_slides = gtk_list_box_new();
+
+  /* Hierarchický zoznam: GtkBox namiesto GtkListBox */
+  ctrl->list_slides = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+  gtk_widget_set_margin_start(ctrl->list_slides, 4);
+  gtk_widget_set_margin_end(ctrl->list_slides, 4);
+
+  int cur_song_index = -1;
+  GtkWidget *cur_verse_box = NULL;
 
   for (int i = 0; i < count; i++) {
-    char row_lbl[256];
-    snprintf(row_lbl, sizeof(row_lbl), "%d - [%d/%d]", slides[i].song_real_id,
-             slides[i].verse_number, slides[i].total_verses);
+    /* Nová pieseň → vytvor GtkExpander */
+    if (slides[i].song_index != cur_song_index) {
+      cur_song_index = slides[i].song_index;
 
-    GtkWidget *lbl = gtk_label_new(row_lbl);
-    gtk_label_set_xalign(GTK_LABEL(lbl), 0.0);
-    gtk_widget_set_margin_start(lbl, 8);
-    gtk_widget_set_margin_top(lbl, 6);
-    gtk_widget_set_margin_bottom(lbl, 6);
-    gtk_list_box_append(GTK_LIST_BOX(ctrl->list_slides), lbl);
+      char song_lbl[256];
+      snprintf(song_lbl, sizeof(song_lbl), "%d - %s",
+               slides[i].song_real_id, slides[i].song_title);
+
+      GtkWidget *expander = gtk_expander_new(song_lbl);
+      gtk_expander_set_expanded(GTK_EXPANDER(expander),
+                                (slides[i].song_index == 0));
+      gtk_widget_set_margin_top(expander, 4);
+
+      cur_verse_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+      gtk_widget_set_margin_start(cur_verse_box, 12);
+      gtk_expander_set_child(GTK_EXPANDER(expander), cur_verse_box);
+      gtk_box_append(GTK_BOX(ctrl->list_slides), expander);
+    }
+
+    /* Tlačidlo pre každú slohu */
+    char verse_lbl[64];
+    snprintf(verse_lbl, sizeof(verse_lbl), "Sloha %d", slides[i].verse_number);
+
+    GtkWidget *btn_verse = gtk_button_new_with_label(verse_lbl);
+    gtk_widget_set_halign(btn_verse, GTK_ALIGN_FILL);
+    gtk_widget_add_css_class(btn_verse, "flat");
+    gtk_widget_set_margin_top(btn_verse, 1);
+    gtk_widget_set_margin_bottom(btn_verse, 1);
+
+    /* Ulož index slohy do tlačidla pre callback */
+    g_object_set_data(G_OBJECT(btn_verse), "slide_index", GINT_TO_POINTER(i));
+    g_signal_connect(btn_verse, "clicked",
+                     G_CALLBACK(on_verse_button_clicked), ctrl);
+
+    gtk_box_append(GTK_BOX(cur_verse_box), btn_verse);
   }
 
   gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll_list),
@@ -376,20 +492,20 @@ void create_presentation_window(PresentationSlide *slides, int count,
 
   GtkWidget *right_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   gtk_widget_set_hexpand(right_box, TRUE);
+  gtk_widget_set_vexpand(right_box, TRUE);
 
   ctrl->lbl_song_info = gtk_label_new("");
   gtk_label_set_xalign(GTK_LABEL(ctrl->lbl_song_info), 0.0);
   gtk_box_append(GTK_BOX(right_box), ctrl->lbl_song_info);
 
-  GtkWidget *preview_scroll = gtk_scrolled_window_new();
-  gtk_widget_set_vexpand(preview_scroll, TRUE);
-
   ctrl->lbl_verse_preview = gtk_label_new("");
   gtk_label_set_wrap(GTK_LABEL(ctrl->lbl_verse_preview), TRUE);
+  gtk_label_set_wrap_mode(GTK_LABEL(ctrl->lbl_verse_preview), PANGO_WRAP_WORD_CHAR);
   gtk_label_set_justify(GTK_LABEL(ctrl->lbl_verse_preview), GTK_JUSTIFY_CENTER);
-  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(preview_scroll),
-                                ctrl->lbl_verse_preview);
-  gtk_box_append(GTK_BOX(right_box), preview_scroll);
+  gtk_label_set_yalign(GTK_LABEL(ctrl->lbl_verse_preview), 0.5);
+  gtk_widget_set_vexpand(ctrl->lbl_verse_preview, TRUE);
+  gtk_widget_set_hexpand(ctrl->lbl_verse_preview, TRUE);
+  gtk_box_append(GTK_BOX(right_box), ctrl->lbl_verse_preview);
 
   GtkWidget *btn_panel = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 15);
   gtk_widget_set_halign(btn_panel, GTK_ALIGN_CENTER);
@@ -409,8 +525,6 @@ void create_presentation_window(PresentationSlide *slides, int count,
   g_signal_connect(ctrl->btn_next, "clicked", G_CALLBACK(on_next_slide), ctrl);
   g_signal_connect(ctrl->btn_blank, "clicked", G_CALLBACK(on_toggle_blank),
                    ctrl);
-  g_signal_connect(ctrl->list_slides, "row-activated",
-                   G_CALLBACK(on_slide_row_selected), ctrl);
 
   GtkEventController *key_ctrl = gtk_event_controller_key_new();
   g_signal_connect(key_ctrl, "key-pressed", G_CALLBACK(on_presentation_key),
@@ -477,12 +591,10 @@ static gpointer loading_worker_thread(gpointer user_data) {
     song_t *song = get_song_by_database_id(ctx->db, db_id);
     if (!song)
       continue;
-    // Hlavička piesne
     char cmd_song[64];
     snprintf(cmd_song, sizeof(cmd_song), "%%$3$%d$%%", song_idx);
     network_send(cmd_song);
     usleep(25000);
-    // Slohy piesne
     int verse_count = 0;
     verse_t **verses = get_verses_for_song(ctx->db, song->real_id,
                                            song->song_type, &verse_count);
@@ -501,7 +613,6 @@ static gpointer loading_worker_thread(gpointer user_data) {
       free_verses(verses, verse_count);
     }
     free(song);
-    // Aktualizácia percent (napr. 1/3, 2/3, 3/3)
     double fraction = (double)(song_idx + 1) / (double)ctx->total_songs;
     ProgressMsg *msg = g_new0(ProgressMsg, 1);
     msg->progress_bar = ctx->progress_bar;
@@ -547,7 +658,7 @@ void start_presentation_process(PresentationStartData *data, const char *ip,
           PresentationSlide *temp =
               realloc(slides, capacity * sizeof(PresentationSlide));
           if (!temp) {
-            perror("Dosla pamat pri alokovanie pre slidy");
+            perror("Došla pamäť pri alokovaní pre slidy");
             return;
           }
           slides = temp;
@@ -597,6 +708,7 @@ void start_presentation_process(PresentationStartData *data, const char *ip,
   ctx->vybrane_list = data->vybrane_list;
   snprintf(ctx->ip, sizeof(ctx->ip), "%s", ip);
   ctx->slides = slides;
+  ctx->start_data = data;
   ctx->slide_count = slide_count;
   ctx->total_songs = total_songs;
 
@@ -644,7 +756,7 @@ void show_ip_prompt_dialog(PresentationStartData *data) {
   gtk_widget_set_margin_bottom(box, 20);
   gtk_window_set_child(GTK_WINDOW(dialog), box);
 
-  GtkWidget *lbl_info = gtk_label_new("Zadajte ip adresu premietača:");
+  GtkWidget *lbl_info = gtk_label_new("Zadajte IP adresu premietača:");
   gtk_label_set_xalign(GTK_LABEL(lbl_info), 0.0);
   gtk_box_append(GTK_BOX(box), lbl_info);
 
