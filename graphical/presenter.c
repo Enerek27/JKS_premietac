@@ -132,15 +132,73 @@ void proto_send_all_selected_songs(sqlite3 *db, GtkWidget *vybrane_list) {
   proto_send_switch_to(0, 1);
 }
 
-void presentation_send_slide(PresentationController *ctrl) {
-  if (ctrl == NULL || !network_is_connected()) {
+static void resend_presentation_state(PresentationController *ctrl) {
+  if (ctrl == NULL || ctrl->count <= 0) {
     return;
+  }
+
+  ctrl->last_connection_id = network_get_connection_id();
+  proto_send_start();
+  usleep(30000);
+
+  int last_song_idx = -1;
+  for (int i = 0; i < ctrl->count; i++) {
+    PresentationSlide *s = &ctrl->slides[i];
+    if (s->song_index != last_song_idx) {
+      last_song_idx = s->song_index;
+      char cmd_song[64];
+      snprintf(cmd_song, sizeof(cmd_song), "%%$3$%d$%%", s->song_index);
+      if (!network_send(cmd_song)) {
+        return;
+      }
+      usleep(25000);
+    }
+
+    char *clean_text = nahrad_novy_riadok_strieskou(s->verse_text);
+    char *verse_buf = g_strdup_printf("$$%d$$%s%%%%%%", s->verse_number,
+                                      clean_text);
+    bool sent_ok = false;
+    if (verse_buf) {
+      sent_ok = network_send(verse_buf);
+      g_free(verse_buf);
+    }
+    free(clean_text);
+    if (!sent_ok) {
+      return;
+    }
+    usleep(20000);
   }
 
   proto_send_blackout(ctrl->is_blank);
   usleep(20000);
   PresentationSlide *cur = &ctrl->slides[ctrl->current_index];
   proto_send_switch_to(cur->song_index, cur->verse_number);
+}
+
+void presentation_send_slide(PresentationController *ctrl) {
+  if (ctrl == NULL) {
+    return;
+  }
+
+  unsigned int prev_conn_id = ctrl->last_connection_id;
+
+  proto_send_blackout(ctrl->is_blank);
+  if (!network_is_connected()) {
+    return;
+  }
+
+  if (network_get_connection_id() != prev_conn_id) {
+    resend_presentation_state(ctrl);
+    return;
+  }
+
+  usleep(20000);
+  PresentationSlide *cur = &ctrl->slides[ctrl->current_index];
+  proto_send_switch_to(cur->song_index, cur->verse_number);
+
+  if (network_is_connected() && network_get_connection_id() != prev_conn_id) {
+    resend_presentation_state(ctrl);
+  }
 }
 
 void update_presentation_view(PresentationController *ctrl) {
@@ -386,6 +444,7 @@ void create_presentation_window(PresentationSlide *slides, int count,
   ctrl->count = count;
   ctrl->current_index = 0;
   ctrl->is_blank = false;
+  ctrl->last_connection_id = network_get_connection_id();
   snprintf(ctrl->current_ip, sizeof(ctrl->current_ip), "%s", ip);
 
   GtkWidget *win = gtk_window_new();

@@ -25,6 +25,7 @@ typedef struct {
   int current_index;
   bool is_blank;
   char current_ip[64];
+  unsigned int last_connection_id;
 
   GtkWidget *window;
   GtkWidget *lbl_song_info;

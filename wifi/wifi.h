@@ -12,6 +12,8 @@ void network_disconnect(void);
 
 bool network_is_connected(void);
 
+unsigned int network_get_connection_id(void);
+
 
 
 #endif
