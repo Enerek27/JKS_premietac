@@ -26,6 +26,6 @@ configure_file(
 
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/songs.db
-    ${CMAKE_BINARY_DIR}/database/songs.db
+    ${CMAKE_BINARY_DIR}/songs.db
     COPYONLY
 )
